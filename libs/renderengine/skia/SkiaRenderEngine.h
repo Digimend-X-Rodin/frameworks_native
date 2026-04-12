@@ -28,6 +28,8 @@
 #include <renderengine/RenderEngine.h>
 #include <sys/types.h>
 
+#include <deque>
+
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -230,6 +232,15 @@ private:
     BlurFilter* mBlurFilter = nullptr;
     // Offscreen layer for blurs below the max cross-fade radius, reused across frames.
     sk_sp<SkSurface> mCompositionLayerSurface;
+
+    struct BlurCacheEntry {
+        sk_sp<SkImage> image;
+        uint64_t inputHash;
+        uint32_t blurRadius;
+        SkIRect blurRect;
+    };
+    static constexpr size_t kBlurCacheMaxEntries = 4;
+    std::deque<BlurCacheEntry> mBlurCache;
 
     // Object to capture commands send to Skia.
     std::unique_ptr<SkiaCapture> mCapture;

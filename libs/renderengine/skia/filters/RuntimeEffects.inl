@@ -29,6 +29,9 @@ X(BoxShadowEffect,                                          18)
 X(KawaseDarkmoon_QuarterResDownSampleBlurEffect,            19)
 X(KawaseDarkmoon_HalfResDownSampleBlurEffect,               20)
 X(KawaseDarkmoon_UpSampleBlurEffect,                        21)
+Y(BT2020_HLG__UNKNOWN__false__UNKNOWN__Shader,              22)
+X(GlassBlurFilter_FinalUpSampleEffect,                      23)
+X(GlassBlurFilter_UpSampleEffect,                           24)
 
  // IMPORTANT: Do not change the order of existing effects in this list.
  //
