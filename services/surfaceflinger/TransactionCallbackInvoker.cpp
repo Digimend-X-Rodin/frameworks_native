@@ -229,7 +229,7 @@ void TransactionCallbackInvoker::sendCallbacks(bool onCommitOnly) {
         return;
     }
 
-    BackgroundExecutor::getInstance().sendCallbacks(
+    BackgroundExecutor::getInstanceForTransaction().sendCallbacks(
             {[listenerStatsToSend = std::move(listenerStatsToSend)]() {
                 SFTRACE_NAME("TransactionCallbackInvoker::sendCallbacks");
                 for (auto& stats : listenerStatsToSend) {
