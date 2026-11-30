@@ -254,7 +254,7 @@ void LayerHistory::partitionLayers(nsecs_t now) {
 
     // Iterate over active map, moving inactive layers to the inactive map.
     for (auto it = mActiveLayerInfos.begin(); it != mActiveLayerInfos.end();) {
-        auto& info = it->second.second;
+        auto& [layerUnsafe, info] = it->second;
         if (info->isLayerActive(threshold)) {
             // Set layer vote if set
             const auto frameRate = info->getSetFrameRateVote();
@@ -390,7 +390,7 @@ void LayerHistory::partitionLayers(nsecs_t now) {
                 trace(*info, LayerVoteType::NoVote, 0);
             }
             info->onLayerInactive(now);
-            mInactiveLayerInfos.try_emplace(it->first, it->second.first, std::move(info));
+            mInactiveLayerInfos.try_emplace(it->first, layerUnsafe, std::move(info));
             // No need to advance the iterator as that now points to the next element.
             mActiveLayerInfos.erase(it);
         }
