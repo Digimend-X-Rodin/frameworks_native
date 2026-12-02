@@ -28,6 +28,7 @@
 
 #include <log/log.h>
 
+#include <chrono>
 #include <memory>
 
 namespace android::renderengine::skia {
@@ -107,6 +108,7 @@ public:
     virtual void setResourceCacheLimit(size_t maxResourceBytes) = 0;
 
     virtual void purgeUnlockedScratchResources() = 0;
+    virtual void purgeResourcesNotUsedIn(std::chrono::milliseconds) = 0;
     virtual void resetContextIfApplicable() = 0; // No-op outside of GL (&& Ganesh at this point.)
 
     virtual void dumpMemoryStatistics(SkTraceMemoryDump* traceMemoryDump) const = 0;

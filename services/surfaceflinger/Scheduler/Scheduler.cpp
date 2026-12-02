@@ -370,12 +370,14 @@ void Scheduler::unregisterDisplay(PhysicalDisplayId displayId,
     demotePacesetterDisplay(kPromotionParams);
 
     std::shared_ptr<VsyncSchedule> pacesetterVsyncSchedule;
+    RefreshRateSelectorPtr selectorPtr;
     {
         std::scoped_lock lock(mDisplayLock);
 
         if (FlagManager::getInstance().follower_arbitrary_refresh_rate_selection()) {
-            mDisplays.get(displayId).transform(
-                    ftl::unit_fn([](Display& display) { display.selectorPtr->stopIdleTimer(); }));
+            mDisplays.get(displayId).transform(ftl::unit_fn([&selectorPtr](Display& display) {
+                selectorPtr = std::move(display.selectorPtr);
+            }));
         }
 
         mDisplays.erase(displayId);
@@ -392,6 +394,13 @@ void Scheduler::unregisterDisplay(PhysicalDisplayId displayId,
         pacesetterVsyncSchedule =
                 promotePacesetterDisplayLocked(defaultPacesetterId, kPromotionParams);
     }
+
+    if (selectorPtr) {
+        // Idle timer should not be stopped while holding mDisplayLock to avoid deadlock
+        // caused by the timer callback also trying to acquire it.
+        selectorPtr->stopIdleTimer();
+    }
+
     applyNewVsyncSchedule(std::move(pacesetterVsyncSchedule));
 
     {

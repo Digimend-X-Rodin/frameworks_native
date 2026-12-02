@@ -151,6 +151,14 @@ protected:
 
     GrContextOptions::PersistentCache& persistentCache(const void* identity, ssize_t size);
 
+    enum CacheManagementPolicy : uint8_t {
+        kUponContextSwitch = 0,
+        kClearStaleResourcesPostRender,
+        kOnlyWhenOverBudget // No RenderEngine action needed; handled by Skia
+    };
+    CacheManagementPolicy mUnprotectedCachePolicy = CacheManagementPolicy::kUponContextSwitch;
+    CacheManagementPolicy mProtectedCachePolicy = CacheManagementPolicy::kUponContextSwitch;
+
 private:
     void mapExternalTextureBuffer(const sp<GraphicBuffer>& buffer,
                                   bool isRenderable) override final;
@@ -176,6 +184,8 @@ private:
     void waitFence(SkiaGpuContext* context, base::borrowed_fd fenceFd);
 
     void dump(std::string& result) override final;
+
+    CacheManagementPolicy activeContextCachePolicy() const;
 
     // If requiresLinearEffect is true or the layer has a stretchEffect a new shader is returned.
     // Otherwise it returns the input shader.

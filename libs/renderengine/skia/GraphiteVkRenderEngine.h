@@ -36,7 +36,10 @@ protected:
     void appendBackendSpecificInfoToDump(std::string& result) override;
 
 private:
-    GraphiteVkRenderEngine(const RenderEngineCreationArgs& args) : SkiaVkRenderEngine(args) {}
+    GraphiteVkRenderEngine(const RenderEngineCreationArgs& args) : SkiaVkRenderEngine(args) {
+        mUnprotectedCachePolicy = CacheManagementPolicy::kClearStaleResourcesPostRender;
+        mProtectedCachePolicy = CacheManagementPolicy::kClearStaleResourcesPostRender;
+    }
 
     std::thread mPrecompilePipelinesTask;
     std::vector<graphite::BackendSemaphore> mStagedWaitSemaphores;

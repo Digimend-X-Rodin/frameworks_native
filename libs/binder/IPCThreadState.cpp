@@ -454,10 +454,14 @@ const char* IPCThreadState::getCallingSid() const
     return mCallingSid;
 }
 
+namespace {
+constexpr uid_t kUnsetCallingUid = static_cast<uid_t>(-1);
+} // namespace
+
 uid_t IPCThreadState::getCallingUid() const
 {
     checkContextIsBinderForUse(__func__);
-    return mCallingUid;
+    return mCallingUid != kUnsetCallingUid ? mCallingUid : getuid();
 }
 
 const IPCThreadState::SpGuard* IPCThreadState::pushGetCallingSpGuard(const SpGuard* guard) {
@@ -562,7 +566,8 @@ static_assert(unpackCallingPid(packCallingIdentity(false, 1000, -1)) == -1,
 int64_t IPCThreadState::clearCallingIdentity()
 {
     // ignore mCallingSid for legacy reasons
-    int64_t token = packCallingIdentity(mHasExplicitIdentity, mCallingUid, mCallingPid);
+    uid_t callingUid = mCallingUid != kUnsetCallingUid ? mCallingUid : getuid();
+    int64_t token = packCallingIdentity(mHasExplicitIdentity, callingUid, mCallingPid);
     clearCaller();
     mHasExplicitIdentity = true;
     return token;
@@ -654,7 +659,7 @@ void IPCThreadState::clearCaller()
 {
     mCallingPid = getpid();
     mCallingSid = nullptr;  // expensive to lookup
-    mCallingUid = getuid();
+    mCallingUid = kUnsetCallingUid;
 }
 
 status_t IPCThreadState::flushCommands() {
@@ -1720,7 +1725,7 @@ status_t IPCThreadState::doTransactBinder(BBinder* binder, uint32_t code, const 
                                           Parcel* reply, uint32_t flags) {
 #ifdef BINDER_WITH_OBSERVERS
     BinderObserver::CallInfo callInfo =
-            mProcess->mBinderObserver->onBeginTransaction(binder, code, mCallingUid);
+            mProcess->mBinderObserver->onBeginTransaction(binder, code, getCallingUid());
 #endif
     status_t error =
             binder != nullptr ? binder->transact(code, data, reply, flags) : UNKNOWN_TRANSACTION;

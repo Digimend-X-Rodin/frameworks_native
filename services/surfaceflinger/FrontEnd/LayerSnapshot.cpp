@@ -401,6 +401,8 @@ Hwc2::IComposerClient::BlendMode LayerSnapshot::getBlendMode(
 void LayerSnapshot::merge(const RequestedLayerState& requested, bool forceUpdate,
                           bool displayChanges, bool forceFullDamage,
                           uint32_t displayRotationFlags) {
+    hasPreviousBuffer = externalTexture != nullptr;
+
     clientChanges = requested.what;
     changes = requested.changes;
     autoRefresh = requested.autoRefresh;

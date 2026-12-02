@@ -59,6 +59,25 @@ void JankTracker::removeJankListener(int32_t layerId, sp<IBinder> listener, int6
             }});
 }
 
+bool JankTracker::isCollectingJankData(int32_t layerId) {
+    if (sCollectAllJankDataForTesting) {
+        return true;
+    }
+
+    if (sListenerCount == 0) {
+        return false;
+    }
+
+    JankTracker& tracker = getInstance();
+    if (tracker.mLock.try_lock()) {
+        bool hasListener = tracker.mJankListeners.find(layerId) != tracker.mJankListeners.end();
+        tracker.mLock.unlock();
+        return hasListener;
+    }
+
+    return true;
+}
+
 void JankTracker::onJankData(int32_t layerId, gui::JankData data) {
     if (sListenerCount == 0) {
         return;

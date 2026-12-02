@@ -26,6 +26,8 @@
 #include "BackgroundExecutor.h"
 #include "Utils/FenceUtils.h"
 
+#include <algorithm>
+
 #include <binder/IInterface.h>
 #include <common/FlagManager.h>
 #include <common/trace.h>
@@ -52,8 +54,7 @@ static bool containsOnCommitCallbacks(const std::vector<CallbackId>& callbacks) 
 
 void TransactionCallbackInvoker::addEmptyTransaction(const ListenerCallbacks& listenerCallbacks) {
     auto& [listener, callbackIds] = listenerCallbacks;
-    auto& transactionStatsDeque = mCompletedTransactions[listener];
-    transactionStatsDeque.emplace_back(callbackIds);
+    mCompletedTransactions.emplace_back(listener, callbackIds);
 }
 
 status_t TransactionCallbackInvoker::addOnCommitCallbackHandles(
@@ -91,34 +92,27 @@ status_t TransactionCallbackInvoker::addCallbackHandles(
     return NO_ERROR;
 }
 
-status_t TransactionCallbackInvoker::findOrCreateTransactionStats(
-        const sp<IBinder>& listener, const std::vector<CallbackId>& callbackIds,
-        TransactionStats** outTransactionStats) {
-    auto& transactionStatsDeque = mCompletedTransactions[listener];
-
-    // Search back to front because the most recent transactions are at the back of the deque
-    auto itr = transactionStatsDeque.rbegin();
-    for (; itr != transactionStatsDeque.rend(); itr++) {
-        if (compareCallbackIds(itr->callbackIds, callbackIds) == 0) {
-            *outTransactionStats = &(*itr);
-            return NO_ERROR;
+TransactionStats& TransactionCallbackInvoker::findOrCreateTransactionStats(
+        const sp<IBinder>& listener, const std::vector<CallbackId>& callbackIds) {
+    // Search back to front because the most recent transactions are at the back.
+    for (auto it = mCompletedTransactions.rbegin(); it != mCompletedTransactions.rend(); ++it) {
+        auto& [listenerKey, transactionStats] = *it;
+        if (listenerKey != listener) {
+            continue;
+        }
+        if (compareCallbackIds(transactionStats.callbackIds, callbackIds) == 0) {
+            return transactionStats;
         }
     }
-    *outTransactionStats = &transactionStatsDeque.emplace_back(callbackIds);
-    return NO_ERROR;
+    mCompletedTransactions.emplace_back(listener, callbackIds);
+    return mCompletedTransactions.back().second;
 }
 
 status_t TransactionCallbackInvoker::addCallbackHandle(const sp<CallbackHandle>& handle) {
-    // If we can't find the transaction stats something has gone wrong. The client should call
-    // startRegistration before trying to add a callback handle.
-    TransactionStats* transactionStats;
-    status_t err =
-            findOrCreateTransactionStats(handle->listener, handle->callbackIds, &transactionStats);
-    if (err != NO_ERROR) {
-        return err;
-    }
+    TransactionStats& transactionStats =
+            findOrCreateTransactionStats(handle->listener, handle->callbackIds);
 
-    transactionStats->latchTime = handle->latchTime;
+    transactionStats.latchTime = handle->latchTime;
     // If the layer has already been destroyed, don't add the SurfaceControl to the callback.
     // The client side keeps a sp<> to the SurfaceControl so if the SurfaceControl has been
     // destroyed the client side is dead and there won't be anyone to send the callback to.
@@ -137,12 +131,12 @@ status_t TransactionCallbackInvoker::addCallbackHandle(const sp<CallbackHandle>&
                                           handle->gpuCompositionDoneFence->getSnapshot().fence,
                                           handle->compositorTiming, handle->refreshStartTime,
                                           handle->dequeueReadyTime);
-        transactionStats->surfaceStats.emplace_back(surfaceControl, handle->acquireTimeOrFence,
-                                                    handle->previousReleaseFence,
-                                                    handle->transformHint,
-                                                    handle->currentMaxAcquiredBufferCount,
-                                                    handle->cornerRadii, eventStats,
-                                                    handle->previousReleaseCallbackId);
+        transactionStats.surfaceStats.emplace_back(surfaceControl, handle->acquireTimeOrFence,
+                                                   handle->previousReleaseFence,
+                                                   handle->transformHint,
+                                                   handle->currentMaxAcquiredBufferCount,
+                                                   handle->cornerRadii, eventStats,
+                                                   handle->previousReleaseCallbackId);
         if (handle->bufferReleaseChannel &&
             handle->previousReleaseCallbackId != ReleaseCallbackId::INVALID_ID) {
             if (FlagManager::getInstance().monitor_buffer_fences()) {
@@ -178,47 +172,53 @@ void TransactionCallbackInvoker::sendCallbacks(bool onCommitOnly) {
     }
     mBufferReleases.clear();
 
-    // For each listener
-    auto completedTransactionsItr = mCompletedTransactions.begin();
+    // Build the set of ListenerStats to send. The listener stored in `listenerStatsToSend` comes
+    // from the cross-process setTransactionState call to SF. This MUST be an
+    // ITransactionCompletedListener. We keep it as an IBinder due to consistency reasons: if we
+    // interface_cast at the IPC boundary when reading a Parcel, we get pointers that compare
+    // unequal in the SF process.
     ftl::SmallVector<ListenerStats, 10> listenerStatsToSend;
-    while (completedTransactionsItr != mCompletedTransactions.end()) {
-        auto& [listener, transactionStatsDeque] = *completedTransactionsItr;
-        ListenerStats listenerStats;
-        listenerStats.listener = listener;
 
-        // For each transaction
-        auto transactionStatsItr = transactionStatsDeque.begin();
-        while (transactionStatsItr != transactionStatsDeque.end()) {
-            auto& transactionStats = *transactionStatsItr;
-            if (onCommitOnly && !containsOnCommitCallbacks(transactionStats.callbackIds)) {
-                transactionStatsItr++;
-                continue;
-            }
-
-            // If the transaction has been latched
-            if (transactionStats.latchTime >= 0 &&
-                !containsOnCommitCallbacks(transactionStats.callbackIds)) {
-                transactionStats.presentFence = mPresentFence;
-            }
-
-            // Remove the transaction from completed to the callback
-            listenerStats.transactionStats.push_back(std::move(transactionStats));
-            transactionStatsItr = transactionStatsDeque.erase(transactionStatsItr);
+    auto findOrCreateListenerStats = [&](const sp<IBinder>& listener) -> ListenerStats& {
+        auto it = std::find_if(listenerStatsToSend.begin(), listenerStatsToSend.end(),
+                               [&](const ListenerStats& listenerStats) -> bool {
+                                   return listenerStats.listener == listener;
+                               });
+        if (it != listenerStatsToSend.end()) {
+            return *it;
         }
-        // If the listener has completed transactions
-        if (!listenerStats.transactionStats.empty()) {
-            // If the listener is still alive
-            if (listener->isBinderAlive()) {
-                // Send callback.  The listener stored in listenerStats
-                // comes from the cross-process setTransactionState call to
-                // SF.  This MUST be an ITransactionCompletedListener.  We
-                // keep it as an IBinder due to consistency reasons: if we
-                // interface_cast at the IPC boundary when reading a Parcel,
-                // we get pointers that compare unequal in the SF process.
-                listenerStatsToSend.emplace_back(std::move(listenerStats));
-            }
+        ListenerStats& newStats = listenerStatsToSend.emplace_back();
+        newStats.listener = listener;
+        return newStats;
+    };
+
+    for (auto& [listener, transactionStats] : mCompletedTransactions) {
+        // The `listener` pointer may be null if we've already sent this entry.
+        // If the listener is no longer alive, there's nothing to do.
+        if (listener == nullptr || !listener->isBinderAlive()) {
+            continue;
         }
-        completedTransactionsItr++;
+
+        if (onCommitOnly && !containsOnCommitCallbacks(transactionStats.callbackIds)) {
+            continue;
+        }
+
+        // If the transaction has been latched
+        if (transactionStats.latchTime >= 0 &&
+            !containsOnCommitCallbacks(transactionStats.callbackIds)) {
+            transactionStats.presentFence = mPresentFence;
+        }
+
+        // Move the transaction from completed to the callback.
+        ListenerStats& listenerStats = findOrCreateListenerStats(listener);
+        listenerStats.transactionStats.push_back(std::move(transactionStats));
+
+        // Clear the listener pointer to indicate that we've sent these TransactionStats.
+        listener.clear();
+    }
+
+    if (!onCommitOnly) {
+        mCompletedTransactions.clear();
     }
 
     if (mPresentFence) {

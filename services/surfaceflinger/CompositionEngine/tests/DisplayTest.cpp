@@ -897,6 +897,8 @@ TEST_F(DisplayPresentAndGetFrameFencesTest, returnsPresentAndLayerFences) {
 
     EXPECT_CALL(mHwComposer, presentAndGetReleaseFences(HalDisplayId(DEFAULT_DISPLAY_ID), _))
             .Times(1);
+    EXPECT_CALL(*mLayer1.layerFE, hasPreviousBuffer()).WillRepeatedly(Return(true));
+    EXPECT_CALL(*mLayer2.layerFE, hasPreviousBuffer()).WillRepeatedly(Return(true));
     EXPECT_CALL(mHwComposer, getPresentFence(HalDisplayId(DEFAULT_DISPLAY_ID)))
             .WillOnce(Return(presentFence));
     EXPECT_CALL(mHwComposer,

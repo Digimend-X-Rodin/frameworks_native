@@ -393,8 +393,10 @@ void SkiaRenderEngine::useProtectedContext(bool useProtectedContext) {
     // have no recordingContext(), so that comparison alone cannot detect a context switch.
     mCompositionLayerSurface.reset();
 
-    // release any scratch resources before switching into a new mode
-    if (getActiveContext()) {
+    // If the active context's cache management policy is to get rid of purgeable resources upon
+    // switching contexts, then handle doing so here.
+    if (getActiveContext() &&
+        activeContextCachePolicy() == CacheManagementPolicy::kUponContextSwitch) {
         getActiveContext()->purgeUnlockedScratchResources();
     }
 
@@ -413,6 +415,10 @@ void SkiaRenderEngine::useProtectedContext(bool useProtectedContext) {
 
 SkiaGpuContext* SkiaRenderEngine::getActiveContext() {
     return mInProtectedContext ? mProtectedContext.get() : mContext.get();
+}
+
+SkiaRenderEngine::CacheManagementPolicy SkiaRenderEngine::activeContextCachePolicy() const {
+    return mInProtectedContext ? mProtectedCachePolicy : mUnprotectedCachePolicy;
 }
 
 static float toDegrees(uint32_t transform) {
@@ -587,6 +593,21 @@ void SkiaRenderEngine::cleanupPostRender() {
     SFTRACE_CALL();
     std::lock_guard<std::mutex> lock(mRenderingMutex);
     mTextureCleanupMgr.cleanup();
+
+    // Check each context's cache management policy, cleaning up any cached resources that have not
+    // been used after a certain amount of time.
+    if (mContext &&
+        mUnprotectedCachePolicy == CacheManagementPolicy::kClearStaleResourcesPostRender) {
+        static constexpr std::chrono::milliseconds kUnusedDuration =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds(90));
+        mContext->purgeResourcesNotUsedIn(kUnusedDuration);
+    }
+    if (mProtectedContext &&
+        mProtectedCachePolicy == CacheManagementPolicy::kClearStaleResourcesPostRender) {
+        static constexpr std::chrono::milliseconds kProtectedUnusedDuration =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds(30));
+        mProtectedContext->purgeResourcesNotUsedIn(kProtectedUnusedDuration);
+    }
 }
 
 sk_sp<SkShader> SkiaRenderEngine::createRuntimeEffectShader(

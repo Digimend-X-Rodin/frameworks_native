@@ -808,7 +808,9 @@ void Layer::prepareReleaseCallbacks(ftl::Future<FenceResult> futureFenceResult,
         mAdditionalPreviousReleaseFences.emplace_or_replace(layerStack,
                                                             std::move(futureFenceResult));
     }
+}
 
+void Layer::onPresented(ui::LayerStack layerStack) {
     if (mBufferInfo.mBuffer) {
         mPreviouslyPresentedLayerStacks.push_back(layerStack);
     }
@@ -1116,7 +1118,8 @@ bool Layer::setTransactionCompletedListeners(const std::vector<sp<CallbackHandle
             handle->frameNumber = mDrawingState.frameNumber;
             handle->previousFrameNumber = mDrawingState.previousFrameNumber;
             handle->previousBuffer = mDrawingState.previousBuffer;
-            if (mPreviousReleaseBufferEndpoint == handle->listener) {
+            if (handle->releasePreviousBuffer &&
+                mPreviousReleaseBufferEndpoint == handle->listener) {
                 // Add fence from previous screenshot now so that it can be dispatched to the
                 // client.
                 for (auto& [_, future] : mAdditionalPreviousReleaseFences) {

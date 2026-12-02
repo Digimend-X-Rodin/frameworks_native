@@ -3140,7 +3140,7 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
     const auto& displays = FTL_FAKE_GUARD(mStateLock, mDisplays);
     refreshArgs.outputs.reserve(displays.size());
 
-    std::vector<DisplayId> displayIds;
+    ftl::SmallVector<DisplayId, 8> displayIds;
     for (const auto& [_, display] : displays) {
         displayIds.push_back(display->getId());
         display->tracePowerMode();
@@ -3226,8 +3226,11 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
                 layerFE->getReleaseFencePromiseStatus() ==
                         LayerFE::ReleaseFencePromiseStatus::FULFILLED) {
                 // layerStack is unassigned because layer is not on a display
-                attachReleaseFenceFutureToLayer(layer.get(), layerFE.get(),
-                                                ui::UNASSIGNED_LAYER_STACK);
+                if (layer->hasPreviousBuffer()) {
+                    attachReleaseFenceFutureToLayer(layer.get(), layerFE.get(),
+                                                    ui::UNASSIGNED_LAYER_STACK);
+                }
+                layer->onPresented(ui::UNASSIGNED_LAYER_STACK);
             }
         }
     }
@@ -3456,8 +3459,11 @@ void SurfaceFlinger::prepareLayersForComposition(
 
     for (auto& [layer, layerFE] : layers) {
         layer->onPreComposition(refreshArgs.refreshStartTime);
-        attachReleaseFenceFutureToLayer(layer, layerFE,
-                                        layerFE->mSnapshot->outputFilter.layerStack);
+        if (layer->hasPreviousBuffer()) {
+            attachReleaseFenceFutureToLayer(layer, layerFE,
+                                            layerFE->mSnapshot->outputFilter.layerStack);
+        }
+        layer->onPresented(layerFE->mSnapshot->outputFilter.layerStack);
     }
 }
 
@@ -3677,8 +3683,11 @@ void SurfaceFlinger::onCompositionPresented(PhysicalDisplayId pacesetterId,
             auto optDisplay = layerStackToDisplay.get(layerStack);
             if (optDisplay && !optDisplay->get()->isVirtual()) {
                 auto fence = getHwComposer().getPresentFence(optDisplay->get()->getPhysicalId());
-                layer->prepareReleaseCallbacks(ftl::yield<FenceResult>(fence),
-                                               ui::UNASSIGNED_LAYER_STACK);
+                if (layer->hasPreviousBuffer()) {
+                    layer->prepareReleaseCallbacks(ftl::yield<FenceResult>(fence),
+                                                   ui::UNASSIGNED_LAYER_STACK);
+                }
+                layer->onPresented(ui::UNASSIGNED_LAYER_STACK);
             }
         }
         layer->releasePendingBuffer(presentTime.ns());
@@ -8175,8 +8184,10 @@ SurfaceFlinger::setScreenshotSnapshotsAndDisplayState(ScreenshotArgs& args,
                 // the future fence to fire.
                 if (mRenderEngine->isThreaded()) {
                     for (auto& [layer, layerFE] : args.layers) {
-                        attachReleaseFenceFutureToLayer(layer, layerFE.get(),
-                                                        ui::UNASSIGNED_LAYER_STACK);
+                        if (layer->hasBuffer()) {
+                            attachReleaseFenceFutureToLayer(layer, layerFE.get(),
+                                                            ui::UNASSIGNED_LAYER_STACK);
+                        }
                     }
                 }
 
@@ -8567,7 +8578,10 @@ ftl::SharedFuture<FenceResult> SurfaceFlinger::renderScreenImpl(
             // deadlocks between main thread and binder threads waiting for the future fence
             // result, fences should be added to layers in the same hop onto the main thread.
             if (!mRenderEngine->isThreaded()) {
-                attachReleaseFenceFutureToLayer(layer, layerFE.get(), ui::UNASSIGNED_LAYER_STACK);
+                if (layer->hasBuffer()) {
+                    attachReleaseFenceFutureToLayer(layer, layerFE.get(),
+                                                    ui::UNASSIGNED_LAYER_STACK);
+                }
             }
             layerFEs.push_back(layerFE);
         }

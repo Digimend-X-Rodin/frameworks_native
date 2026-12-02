@@ -18,8 +18,11 @@
 
 #include <atomic>
 #include <future>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <ftl/small_vector.h>
 
 #include <ui/DisplayId.h>
 #include <ui/FenceTime.h>
@@ -106,7 +109,7 @@ public:
     // Reports the SurfaceFlinger composite end time this frame
     virtual void setCompositeEnd(TimePoint compositeEndTime) = 0;
     // Reports the list of the currently active displays
-    virtual void setDisplays(std::vector<DisplayId>& displayIds) = 0;
+    virtual void setDisplays(std::span<const DisplayId> displayIds) = 0;
     // Sets the target duration for the entire pipeline including the gpu
     virtual void setTotalFrameTargetWorkDuration(Duration targetDuration) = 0;
     // Get the session manager, if it exists
@@ -177,7 +180,7 @@ public:
     void setFrameDelay(Duration frameDelayDuration) override;
     void setCommitStart(TimePoint commitStartTime) override;
     void setCompositeEnd(TimePoint compositeEndTime) override;
-    void setDisplays(std::vector<DisplayId>& displayIds) override;
+    void setDisplays(std::span<const DisplayId> displayIds) override;
     void setTotalFrameTargetWorkDuration(Duration targetDuration) override;
     std::shared_ptr<SessionManager> getSessionManager() override;
 
@@ -248,7 +251,7 @@ private:
     };
 
     // Filter and sort the display ids by a given property
-    std::vector<DisplayId> getOrderedDisplayIds(
+    ftl::SmallVector<DisplayId, 8> getOrderedDisplayIds(
             std::optional<TimePoint> DisplayTimingData::*sortBy);
     // Estimates a frame's total work duration including gpu and gpu time.
     std::optional<aidl::android::hardware::power::WorkDuration> estimateWorkDuration();
@@ -276,7 +279,7 @@ private:
     // Target duration for the entire pipeline including gpu
     std::optional<Duration> mTotalFrameTargetDuration;
     // Updated list of display IDs
-    std::vector<DisplayId> mDisplayIds;
+    ftl::SmallVector<DisplayId, 8> mDisplayIds;
 
     // Ensure powerhal connection is initialized
     power::PowerHalController& getPowerHal();

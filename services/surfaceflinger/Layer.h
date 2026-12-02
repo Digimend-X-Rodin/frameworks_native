@@ -268,6 +268,7 @@ public:
     // last presented buffer. Also keeps track of the layerstack in a list of previous
     // layerstacks that have been presented.
     void prepareReleaseCallbacks(ftl::Future<FenceResult>, ui::LayerStack layerStack);
+    void onPresented(ui::LayerStack layerStack);
 
     void setWasClientComposed(const sp<Fence>& fence) {
         mLastClientCompositionFence = fence;
@@ -381,6 +382,11 @@ public:
     void recordLayerHistoryBufferUpdate(const scheduler::LayerProps&, nsecs_t now);
     void recordLayerHistoryAnimationTx(const scheduler::LayerProps&, nsecs_t now);
     bool hasBuffer() const { return mBufferInfo.mBuffer != nullptr; }
+
+    // Returns true if there is a previous buffer
+    bool hasPreviousBuffer() const {
+        return mPreviousReleaseCallbackId != ReleaseCallbackId::INVALID_ID;
+    }
     void setTransformHint(std::optional<ui::Transform::RotationFlags> transformHint) {
         mTransformHint = transformHint;
     }

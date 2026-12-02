@@ -722,6 +722,10 @@ void SurfaceFrame::onPresent(nsecs_t presentTime, int32_t displayFrameJankType, 
                                           mGameMode, mJankType, displayDeadlineDelta,
                                           displayPresentDelta, deadlineDelta});
 
+        if (!JankTracker::isCollectingJankData(mLayerId)) {
+            return;
+        }
+
         gui::JankData jd;
         jd.frameVsyncId = mToken;
         jd.jankType = mJankType;

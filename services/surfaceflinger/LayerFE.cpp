@@ -464,6 +464,10 @@ LayerFE::ReleaseFencePromiseStatus LayerFE::getReleaseFencePromiseStatus() {
     return mReleaseFencePromiseStatus;
 }
 
+bool LayerFE::hasPreviousBuffer() const {
+    return mSnapshot->hasPreviousBuffer;
+}
+
 void LayerFE::setReleasedBuffer(sp<GraphicBuffer> buffer) {
     mReleasedBuffer = std::move(buffer);
 }

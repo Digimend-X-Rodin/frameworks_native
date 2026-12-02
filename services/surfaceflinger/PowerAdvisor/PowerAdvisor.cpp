@@ -19,6 +19,7 @@
 #define ATRACE_TAG ATRACE_TAG_GRAPHICS
 
 #include <unistd.h>
+#include <algorithm>
 #include <cinttypes>
 #include <cstdint>
 #include <functional>
@@ -536,8 +537,14 @@ void PowerAdvisor::setCompositeEnd(TimePoint compositeEndTime) {
     mLastPostcompDuration = compositeEndTime - mLastSfPresentEndTime;
 }
 
-void PowerAdvisor::setDisplays(std::vector<DisplayId>& displayIds) {
-    mDisplayIds = displayIds;
+void PowerAdvisor::setDisplays(std::span<const DisplayId> displayIds) {
+    mDisplayIds.clear();
+    std::copy(displayIds.begin(), displayIds.end(), std::back_inserter(mDisplayIds));
+
+    // Remove entries for displays that are no longer active to prevent gpuEndFenceTime FD leaks.
+    std::erase_if(mDisplayTimingData, [&](const auto& item) {
+        return std::find(mDisplayIds.begin(), mDisplayIds.end(), item.first) == mDisplayIds.end();
+    });
 }
 
 void PowerAdvisor::setTotalFrameTargetWorkDuration(Duration targetDuration) {
@@ -556,9 +563,9 @@ sp<IBinder> PowerAdvisor::getOrCreateSessionManagerForBinder(uid_t uid) {
     return AIBinder_toPlatformBinder(mSessionManager->asBinder().get());
 }
 
-std::vector<DisplayId> PowerAdvisor::getOrderedDisplayIds(
+ftl::SmallVector<DisplayId, 8> PowerAdvisor::getOrderedDisplayIds(
         std::optional<TimePoint> DisplayTimingData::*sortBy) {
-    std::vector<DisplayId> sortedDisplays;
+    ftl::SmallVector<DisplayId, 8> sortedDisplays;
     std::copy_if(mDisplayIds.begin(), mDisplayIds.end(), std::back_inserter(sortedDisplays),
                  [&](DisplayId id) {
                      return mDisplayTimingData.count(id) &&
@@ -589,7 +596,7 @@ std::optional<hal::WorkDuration> PowerAdvisor::estimateWorkDuration() {
     // used to accumulate gpu time as we iterate over the active displays
     std::optional<TimePoint> estimatedGpuEndTime;
 
-    std::vector<DisplayId>&& displayIds =
+    ftl::SmallVector<DisplayId, 8> displayIds =
             getOrderedDisplayIds(&DisplayTimingData::hwcPresentStartTime);
     DisplayTimeline displayTiming;
     std::optional<GpuTimeline> firstGpuTimeline;

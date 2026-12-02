@@ -18,6 +18,7 @@
 
 #include <vector>
 
+#include <android-base/properties.h>
 #include <android-base/stringprintf.h>
 #include <common/trace.h>
 #include <ftl/concat.h>
@@ -87,15 +88,47 @@ std::optional<nsecs_t> VSyncDispatchTimerQueueEntry::targetVsync() const {
     return {mArmedInfo->mActualVsyncTime};
 }
 
+namespace {
+bool enableLateVsyncDispatchImmediateWakeup() {
+    static const bool enabled =
+            base::GetBoolProperty("debug.sf.late_vsync_dispatch_immediate_wakeup", true);
+    return enabled;
+}
+} // namespace
+
+nsecs_t VSyncDispatchTimerQueueEntry::targetVsync(VSyncTracker& tracker, nsecs_t now,
+                                                  VSyncDispatch::ScheduleTiming timing) const {
+    const auto committedVsync = timing.committedVsyncOpt.value_or(timing.lastVsync);
+    const auto earliestVsync =
+            std::max(timing.lastVsync, now + timing.workDuration + timing.readyDuration);
+
+    if (enableLateVsyncDispatchImmediateWakeup()) {
+        const auto nextVsyncFromLast =
+                tracker.nextAnticipatedVSyncTimeFrom(timing.lastVsync, committedVsync);
+
+        // On-time fast path: when earliestVsync occurs prior to or simultaneously with
+        // the upcoming anticipated VSYNC, return nextVsyncFromLast immediately without
+        // redundant calculations.
+        if (earliestVsync <= nextVsyncFromLast) {
+            return nextVsyncFromLast;
+        }
+
+        // Slightly late immediate wakeup: when schedule is called after the wakeup deadline,
+        // target the immediate upcoming VSYNC if sufficient time remains before the ready
+        // deadline rather than skipping a frame and guaranteeing jank.
+        if ((nextVsyncFromLast - now) >= (mMinVsyncDistance + timing.readyDuration)) {
+            SFTRACE_FORMAT_INSTANT("lateVsyncDispatchImmediateWakeup");
+            return nextVsyncFromLast;
+        }
+    }
+
+    return tracker.nextAnticipatedVSyncTimeFrom(earliestVsync, committedVsync);
+}
+
 ScheduleResult VSyncDispatchTimerQueueEntry::schedule(VSyncDispatch::ScheduleTiming timing,
                                                       VSyncTracker& tracker, nsecs_t now) {
     SFTRACE_NAME("VSyncDispatchTimerQueueEntry::schedule");
-    auto nextVsyncTime =
-            tracker.nextAnticipatedVSyncTimeFrom(std::max(timing.lastVsync,
-                                                          now + timing.workDuration +
-                                                                  timing.readyDuration),
-                                                 timing.committedVsyncOpt.value_or(
-                                                         timing.lastVsync));
+    auto nextVsyncTime = targetVsync(tracker, now, timing);
     auto nextWakeupTime = nextVsyncTime - timing.workDuration - timing.readyDuration;
 
     bool const wouldSkipAVsyncTarget =
@@ -157,24 +190,38 @@ auto VSyncDispatchTimerQueueEntry::getArmedInfo(VSyncTracker& tracker, nsecs_t n
                                                 std::optional<ArmingInfo> armedInfo) const
         -> ArmingInfo {
     SFTRACE_NAME("VSyncDispatchTimerQueueEntry::getArmedInfo");
-    const auto earliestReadyBy = now + timing.workDuration + timing.readyDuration;
-    const auto earliestVsync = std::max(earliestReadyBy, timing.lastVsync);
+    nsecs_t nextVsyncTime;
+    nsecs_t nextWakeupTime;
+    nsecs_t nextReadyTime;
 
-    const auto nextVsyncTime =
-            adjustVsyncIfNeeded(tracker, /*nextVsyncTime*/
-                                tracker.nextAnticipatedVSyncTimeFrom(earliestVsync,
-                                                                     timing.lastVsync));
-    const auto nextReadyTime = nextVsyncTime - timing.readyDuration;
-    const auto nextWakeupTime = nextReadyTime - timing.workDuration;
+    if (enableLateVsyncDispatchImmediateWakeup()) {
+        nextVsyncTime = adjustVsyncIfNeeded(tracker, targetVsync(tracker, now, timing));
+        nextReadyTime = nextVsyncTime - timing.readyDuration;
+        nextWakeupTime = nextReadyTime - timing.workDuration;
+    } else {
+        const auto earliestReadyBy = now + timing.workDuration + timing.readyDuration;
+        const auto earliestVsync = std::max(earliestReadyBy, timing.lastVsync);
+
+        nextVsyncTime =
+                adjustVsyncIfNeeded(tracker,
+                                    tracker.nextAnticipatedVSyncTimeFrom(earliestVsync,
+                                                                         timing.lastVsync));
+        nextReadyTime = nextVsyncTime - timing.readyDuration;
+        nextWakeupTime = nextReadyTime - timing.workDuration;
+    }
 
     bool const wouldSkipAVsyncTarget =
             armedInfo && (nextVsyncTime > (armedInfo->mActualVsyncTime + mMinVsyncDistance));
     bool const wouldSkipAWakeup =
             armedInfo && (nextWakeupTime > (armedInfo->mActualWakeupTime + mMinVsyncDistance));
     SFTRACE_FORMAT_INSTANT("%s: wouldSkipAVsyncTarget=%d wouldSkipAWakeup=%d", mName.c_str(),
-                            wouldSkipAVsyncTarget, wouldSkipAWakeup);
+                           wouldSkipAVsyncTarget, wouldSkipAWakeup);
     if (wouldSkipAVsyncTarget || wouldSkipAWakeup) {
         return *armedInfo;
+    }
+
+    if (enableLateVsyncDispatchImmediateWakeup()) {
+        nextWakeupTime = std::max(now, nextWakeupTime);
     }
 
     return ArmingInfo{nextWakeupTime, nextVsyncTime, nextReadyTime};

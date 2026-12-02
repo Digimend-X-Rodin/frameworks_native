@@ -90,7 +90,15 @@ void Planner::plan(
                    [](const auto& layer) { return layer.first; });
 
     std::vector<LayerId> currentLayerIds;
+    static const bool enableLayerCachingGeometryChanges =
+            base::GetBoolProperty("debug.sf.layer_caching_geometry_changes", true);
+
     for (auto layer : layers) {
+        // Clear overrideInfo for ALL layers. The Flattener will re-apply it only
+        // to layers that remain in the caching subset. This prevents ghosting/lag
+        // when a moving layer or overlapping layer is omitted from caching.
+        layer->editState().overrideInfo = {};
+
         LayerId id = layer->getLayerFE().getSequence();
         if (const auto layerEntry = mPreviousLayers.find(id); layerEntry != mPreviousLayers.end()) {
             // Track changes from previous info
@@ -108,6 +116,15 @@ void Planner::plan(
                     state.incrementFramesSinceBufferUpdate();
                 }
             }
+
+            const bool isMoving = enableLayerCachingGeometryChanges &&
+                    differences.test(LayerStateField::VisibleRegion);
+            state.setIsMoving(isMoving);
+            if (isMoving) {
+                // Force the layer to be ACTIVE so it renders natively without invalidating
+                // surrounding cached sets.
+                state.resetFramesSinceBufferUpdate();
+            }
         } else {
             LayerState state(layer);
             ALOGV("Added layer %s", state.getName().c_str());
@@ -124,11 +141,8 @@ void Planner::plan(
     mCurrentLayers.clear();
     mCurrentLayers.reserve(currentLayerIds.size());
     std::transform(currentLayerIds.cbegin(), currentLayerIds.cend(),
-                   std::back_inserter(mCurrentLayers), [this](LayerId id) {
-                       LayerState* state = &mPreviousLayers.at(id);
-                       state->getOutputLayer()->editState().overrideInfo = {};
-                       return state;
-                   });
+                   std::back_inserter(mCurrentLayers),
+                   [this](LayerId id) { return &mPreviousLayers.at(id); });
 
     const NonBufferHash hash = getNonBufferHash(mCurrentLayers);
     mFlattenedHash =

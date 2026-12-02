@@ -42,6 +42,7 @@ public:
     static void removeJankListener(int32_t layerId, sp<IBinder> listener, int64_t afterVysnc);
 
     static void onJankData(int32_t layerId, gui::JankData data);
+    static bool isCollectingJankData(int32_t layerId);
 
 protected:
     // The following methods can be used to force the tracker to collect all jank data and not
