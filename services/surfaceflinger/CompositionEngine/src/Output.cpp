@@ -40,6 +40,7 @@
 #include <com_android_graphics_libgui_flags.h>
 
 #include <optional>
+#include <string_view>
 #include <thread>
 
 #include "renderengine/ExternalTexture.h"
@@ -93,6 +94,32 @@ struct ScaleVector {
     float x;
     float y;
 };
+
+bool hasActiveBackgroundBlur(const compositionengine::OutputLayer* layer) {
+    if (layer == nullptr) {
+        return false;
+    }
+    const auto* compState = layer->getLayerFE().getCompositionState();
+    return compState != nullptr &&
+            (compState->backgroundBlurRadius > 0 || !compState->blurRegions.empty());
+}
+
+bool isLauncherBlurLayer(const compositionengine::OutputLayer* layer) {
+    if (layer == nullptr) {
+        return false;
+    }
+    const char* debugName = layer->getLayerFE().getDebugName();
+    if (debugName == nullptr) {
+        return false;
+    }
+    const std::string_view name(debugName);
+    return name.find("com.android.launcher3") != std::string_view::npos ||
+            name.find("Overview Blur") != std::string_view::npos ||
+            name.find("Taskbar Overlay") != std::string_view::npos ||
+            name.find("App launch background scrim") != std::string_view::npos ||
+            name.find("Back to launcher background scrim") != std::string_view::npos ||
+            name.find("Home to launcher blur layer") != std::string_view::npos;
+}
 
 // Returns a ScaleVector (x, y) such that from.scale(x, y) = to',
 // where to' will have the same size as "to". In the case where "from" and "to"
@@ -1443,7 +1470,10 @@ std::optional<base::unique_fd> Output::composeSurfaces(
                                                    clientCompositionLayers)) {
             SFTRACE_NAME("ClientCompositionCacheHit");
             outputCompositionState.reusedClientComposition = true;
-            setExpensiveRenderingExpected(false);
+            const bool keepExpensiveRendering =
+                    hasActiveBackgroundBlur(mLayerRequestingBackgroundBlur) &&
+                    !isLauncherBlurLayer(mLayerRequestingBackgroundBlur);
+            setExpensiveRenderingExpected(keepExpensiveRendering);
             // b/239944175 pass the fence associated with the buffer.
             return base::unique_fd(std::move(fd));
         }
