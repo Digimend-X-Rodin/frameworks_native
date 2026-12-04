@@ -45,8 +45,15 @@ std::unique_ptr<RenderEngine> RenderEngine::create(const RenderEngineCreationArg
         };
     } else { // GANESH
         if (args.graphicsApi == GraphicsApi::Vk) {
-            createInstanceFactory = [args]() {
-                return android::renderengine::skia::GaneshVkRenderEngine::create(args);
+            createInstanceFactory = [args]() -> std::unique_ptr<RenderEngine> {
+                if (auto engine = skia::GaneshVkRenderEngine::create(args)) {
+                    return engine;
+                }
+
+                ALOGW("Skia Ganesh Vulkan initialization failed, using OpenGL");
+                auto fallbackArgs = args;
+                fallbackArgs.graphicsApi = GraphicsApi::GL;
+                return skia::SkiaGLRenderEngine::create(fallbackArgs);
             };
         } else { // GL
             createInstanceFactory = [args]() {

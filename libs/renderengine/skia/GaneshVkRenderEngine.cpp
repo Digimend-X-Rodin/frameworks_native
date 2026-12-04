@@ -35,7 +35,7 @@ std::unique_ptr<GaneshVkRenderEngine> GaneshVkRenderEngine::create(
     std::unique_ptr<GaneshVkRenderEngine> engine(new GaneshVkRenderEngine(args));
     engine->ensureContextsCreated();
 
-    if (getVulkanInterface(false).isInitialized()) {
+    if (engine->mContext) {
         ALOGD("GaneshVkRenderEngine::%s: successfully initialized GaneshVkRenderEngine", __func__);
         return engine;
     } else {

@@ -884,25 +884,31 @@ bool shouldUseGraphiteIfSupported() {
 }
 
 void chooseRenderEngineType(renderengine::RenderEngineCreationArgs::Builder& builder) {
-    char prop[PROPERTY_VALUE_MAX];
-    property_get(PROPERTY_DEBUG_RENDERENGINE_BACKEND, prop, "");
+    const auto kVulkan = renderengine::RenderEngine::GraphicsApi::Vk;
+    std::string backend = base::GetProperty(PROPERTY_DEBUG_RENDERENGINE_BACKEND, "");
+    if (base::GetBoolProperty("persist.sys.sf.force_vulkan", false)) {
+        if (renderengine::RenderEngine::canSupport(kVulkan)) {
+            backend = "skiavkthreaded";
+        } else {
+            ALOGW("Vulkan composition requested, but the Vulkan RenderEngine is unsupported");
+        }
+    }
 
     // TODO: b/293371537 - Once GraphiteVk is deemed relatively stable, log a warning that
     // PROPERTY_DEBUG_RENDERENGINE_BACKEND is deprecated
-    if (strcmp(prop, "skiagl") == 0) {
+    if (backend == "skiagl") {
         builder.setThreaded(renderengine::RenderEngine::Threaded::No)
                 .setGraphicsApi(renderengine::RenderEngine::GraphicsApi::GL);
-    } else if (strcmp(prop, "skiaglthreaded") == 0) {
+    } else if (backend == "skiaglthreaded") {
         builder.setThreaded(renderengine::RenderEngine::Threaded::Yes)
                 .setGraphicsApi(renderengine::RenderEngine::GraphicsApi::GL);
-    } else if (strcmp(prop, "skiavk") == 0) {
+    } else if (backend == "skiavk") {
         builder.setThreaded(renderengine::RenderEngine::Threaded::No)
-                .setGraphicsApi(renderengine::RenderEngine::GraphicsApi::Vk);
-    } else if (strcmp(prop, "skiavkthreaded") == 0) {
+                .setGraphicsApi(kVulkan);
+    } else if (backend == "skiavkthreaded") {
         builder.setThreaded(renderengine::RenderEngine::Threaded::Yes)
-                .setGraphicsApi(renderengine::RenderEngine::GraphicsApi::Vk);
+                .setGraphicsApi(kVulkan);
     } else {
-        const auto kVulkan = renderengine::RenderEngine::GraphicsApi::Vk;
         const bool useGraphite =
                 shouldUseGraphiteIfSupported() && renderengine::RenderEngine::canSupport(kVulkan);
         const bool useVulkan = useGraphite ||
