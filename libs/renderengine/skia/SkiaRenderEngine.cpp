@@ -1057,6 +1057,23 @@ void SkiaRenderEngine::drawLayersInternal(
             ALOGI("ditherAlpha %f, dim layer cnt %d", ditherAlpha, ditherDimLayerCnt);
         }
 #endif
+    // Running hash of all layers below the current layer, for O(1) blur input hashing.
+    // Computing the hash incrementally as we iterate layers is O(n) total instead of O(n²).
+    uint64_t layersBelowBlurHash = 14695981039346656037ULL;
+    bool layersBelowBlurCacheable = true;
+    const auto mixBlurHash = [&layersBelowBlurHash](uint64_t v) {
+        layersBelowBlurHash ^= v;
+        layersBelowBlurHash *= 1099511628211ULL;
+    };
+    const auto mixBlurHashFloat = [&mixBlurHash](float f) {
+        uint32_t bits;
+        memcpy(&bits, &f, sizeof(f));
+        mixBlurHash(bits);
+    };
+    // Mix display properties into the running hash once (they are the same for all layers).
+    mixBlurHash(static_cast<uint32_t>(display.outputDataspace));
+    mixBlurHashFloat(display.maxLuminance);
+
     for (const auto& layer : layers) {
         SFTRACE_FORMAT("DrawLayer: %s", layer.name.c_str());
 
@@ -1160,6 +1177,31 @@ void SkiaRenderEngine::drawLayersInternal(
             }
         }
 
+        // Update running blur hash to include this layer for subsequent layers' blur input hashes.
+        if (layer.source.buffer.buffer) {
+            if (layer.source.buffer.frameNumber == 0) {
+                layersBelowBlurCacheable = false;
+            } else {
+                mixBlurHash(layer.source.buffer.buffer->getId());
+                mixBlurHash(layer.source.buffer.frameNumber);
+            }
+        }
+        mixBlurHashFloat(float(layer.source.solidColor.r));
+        mixBlurHashFloat(float(layer.source.solidColor.g));
+        mixBlurHashFloat(float(layer.source.solidColor.b));
+        mixBlurHashFloat(float(layer.alpha));
+        const auto& layerTransform = layer.geometry.positionTransform;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                mixBlurHashFloat(float(layerTransform[r][c]));
+            }
+        }
+        const auto& layerBounds = layer.geometry.boundaries;
+        mixBlurHashFloat(layerBounds.left);
+        mixBlurHashFloat(layerBounds.top);
+        mixBlurHashFloat(layerBounds.right);
+        mixBlurHashFloat(layerBounds.bottom);
+
         if (shouldProcessBlur) {
             // rect to be blurred in the coordinate space of blurInput
             SkRect blurRect = canvas->getTotalMatrix().mapRect(bounds.rect());
@@ -1187,47 +1229,10 @@ void SkiaRenderEngine::drawLayersInternal(
             }
 
             // TODO(b/182216890): Filter out empty layers earlier
+            // Blur input hash computed incrementally (O(n) total vs O(n²)).
+            const bool cacheableBlurInput = layersBelowBlurCacheable;
+            const uint64_t blurInputHash = layersBelowBlurHash;
             if (blurRect.width() > 0 && blurRect.height() > 0) {
-                auto computeBlurInputHash = [&]() -> std::pair<bool, uint64_t> {
-                    uint64_t h = 14695981039346656037ULL;
-                    const auto mix = [&h](uint64_t v) {
-                        h ^= v;
-                        h *= 1099511628211ULL;
-                    };
-                    const auto mixFloat = [&mix](float f) {
-                        uint32_t bits;
-                        memcpy(&bits, &f, sizeof(f));
-                        mix(bits);
-                    };
-                    mix(static_cast<uint32_t>(display.outputDataspace));
-                    mixFloat(display.maxLuminance);
-                    for (const auto& l : layers) {
-                        if (&l == &layer) break;
-                        if (l.source.buffer.buffer) {
-                            if (l.source.buffer.frameNumber == 0) {
-                                return {false, 0};
-                            }
-                            mix(l.source.buffer.buffer->getId());
-                            mix(l.source.buffer.frameNumber);
-                        }
-                        mixFloat(float(l.source.solidColor.r));
-                        mixFloat(float(l.source.solidColor.g));
-                        mixFloat(float(l.source.solidColor.b));
-                        mixFloat(float(l.alpha));
-                        const auto& m = l.geometry.positionTransform;
-                        for (int r = 0; r < 4; ++r) {
-                            for (int c = 0; c < 4; ++c) {
-                                mixFloat(float(m[r][c]));
-                            }
-                        }
-                        const auto& b = l.geometry.boundaries;
-                        mixFloat(b.left);
-                        mixFloat(b.top);
-                        mixFloat(b.right);
-                        mixFloat(b.bottom);
-                    }
-                    return {true, h};
-                };
 
                 auto lookupBlurCache = [&](uint32_t radius, const SkIRect& rect,
                                            uint64_t inputHash) -> sk_sp<SkImage> {
@@ -1278,7 +1283,7 @@ void SkiaRenderEngine::drawLayersInternal(
                 }
 
                 const SkIRect blurRectI = blurRect.roundOut();
-                const auto [cacheableBlurInput, blurInputHash] = computeBlurInputHash();
+                // cacheableBlurInput and blurInputHash computed incrementally above.
 
                 sk_sp<SkImage> temporaryBlurredImage = nullptr; // Might be reused by blur regions.
                 if (effectiveBackgroundBlurRadius > 0) {

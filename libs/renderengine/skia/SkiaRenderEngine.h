@@ -256,7 +256,7 @@ private:
         uint32_t blurRadius;
         SkIRect blurRect;
     };
-    static constexpr size_t kBlurCacheMaxEntries = 4;
+    static constexpr size_t kBlurCacheMaxEntries = 12;
     std::deque<BlurCacheEntry> mBlurCache;
 
     // Object to capture commands send to Skia.

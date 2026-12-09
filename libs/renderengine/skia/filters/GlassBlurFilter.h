@@ -69,6 +69,7 @@ private:
     mutable uint64_t mFrameCounter = 0;
 
     mutable float mLastStep = -1.0f;
+    mutable float mLastQuantizedStep = -1.0f;
     mutable sk_sp<const SkData> mLastUniformsAxis;
     mutable sk_sp<const SkData> mLastUniformsDiag;
 

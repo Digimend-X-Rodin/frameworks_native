@@ -284,7 +284,9 @@ sk_sp<SkImage> GlassBlurFilter::generate(SkiaGpuContext* context, const uint32_t
         return nullptr;
     }
     const uint32_t effRadius = effectiveRadius(blurRadius);
-    if (effRadius == 0 || blurRect.isEmpty()) {
+    // Skip blur for sub-visible radii to save GPU work on low-end devices.
+    static constexpr uint32_t kMinBlurRadius = 2;
+    if (effRadius < kMinBlurRadius || blurRect.isEmpty()) {
         return input;
     }
     ++mFrameCounter;
@@ -348,8 +350,11 @@ sk_sp<SkImage> GlassBlurFilter::generate(SkiaGpuContext* context, const uint32_t
                  nullptr, 1.0f, mHalfResDownSampleBlurEffect);
     }
 
-    if (!mLastUniformsAxis || fabsf(step - mLastStep) > 0.001f) {
+    // Quantize step to avoid regenerating uniforms every frame during scroll animations.
+    const float quantizedStep = std::floor(step * 10.0f) * 0.1f;
+    if (!mLastUniformsAxis || quantizedStep != mLastQuantizedStep) {
         mLastStep = step;
+        mLastQuantizedStep = quantizedStep;
         const float axisOffsets[4] = {step, 0.0f, 0.0f, step};
         const float d = step * 0.70710678f;
         const float diagOffsets[4] = {d, d, d, -d};
