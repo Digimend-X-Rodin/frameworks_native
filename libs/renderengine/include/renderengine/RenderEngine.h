@@ -158,11 +158,9 @@ public:
     enum class BlurAlgorithm {
         None,
         Gaussian,
-        Kawase,
-        KawaseDualFilterV2,
-        KawaseDarkmoon,
+        GlassBlurFilter,
 
-        ftl_last = KawaseDarkmoon
+        ftl_last = GlassBlurFilter
     };
 
     static std::unique_ptr<RenderEngine> create(const RenderEngineCreationArgs& args);

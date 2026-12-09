@@ -375,14 +375,8 @@ SkiaRenderEngine::SkiaRenderEngine(Threaded threaded, PixelFormat pixelFormat,
             mBlurFilter = new GaussianBlurFilter(mRuntimeEffectManager);
             break;
         }
-        case BlurAlgorithm::Kawase:
-        case BlurAlgorithm::KawaseDualFilterV2: {
-            ALOGD("Background Blurs Enabled (Glass blur / Kawase V2 variant)");
-            mBlurFilter = new GlassBlurFilter(mRuntimeEffectManager);
-            break;
-        }
-        case BlurAlgorithm::KawaseDarkmoon: {
-            ALOGD("Background Blurs Enabled (Glass blur / Kawase V2 variant)");
+        case BlurAlgorithm::GlassBlurFilter: {
+            ALOGD("Background Blurs Enabled (GlassBlurFilter)");
             mBlurFilter = new GlassBlurFilter(mRuntimeEffectManager);
             break;
         }

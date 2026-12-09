@@ -74,7 +74,7 @@ public:
     virtual renderengine::RenderEngine::SkiaBackend skiaBackend() = 0;
     bool apiSupported() { return renderengine::RenderEngine::canSupport(graphicsApi()); }
     std::unique_ptr<renderengine::RenderEngine> createRenderEngine(
-            RenderEngine::BlurAlgorithm blurAlgorithm = RenderEngine::BlurAlgorithm::Kawase) {
+            RenderEngine::BlurAlgorithm blurAlgorithm = RenderEngine::BlurAlgorithm::GlassBlurFilter) {
         renderengine::RenderEngineCreationArgs reCreationArgs =
                 renderengine::RenderEngineCreationArgs::Builder()
                         .setPixelFormat(static_cast<int>(ui::PixelFormat::RGBA_8888))
@@ -602,7 +602,7 @@ public:
                                  const ubyte4& backgroundColor);
 
     void initializeRenderEngine(
-            RenderEngine::BlurAlgorithm blurAlgorithm = RenderEngine::BlurAlgorithm::Kawase);
+            RenderEngine::BlurAlgorithm blurAlgorithm = RenderEngine::BlurAlgorithm::GlassBlurFilter);
 
     std::unique_ptr<renderengine::RenderEngine> mRE;
     std::shared_ptr<renderengine::ExternalTexture> mBuffer;
@@ -1767,23 +1767,23 @@ TEST_P(RenderEngineTest, drawLayers_fillBufferColorTransformZeroLayerAlpha_opaqu
     fillBufferColorTransformZeroLayerAlpha<BufferSourceVariant<ForceOpaqueBufferVariant>>();
 }
 
-TEST_P(RenderEngineTest, drawLayers_kawaseV2BackgroundBlur) {
+TEST_P(RenderEngineTest, drawLayers_glassBlurBackgroundBlur) {
     if (!GetParam()->apiSupported()) GTEST_SKIP();
-    initializeRenderEngine(RenderEngine::BlurAlgorithm::KawaseDualFilterV2);
+    initializeRenderEngine(RenderEngine::BlurAlgorithm::GlassBlurFilter);
     fillBufferAndBlurBackground<BufferSourceVariant<ForceOpaqueBufferVariant>>();
 }
 
-TEST_P(RenderEngineTest, drawLayers_kawaseV2OnePixelBlurAfterPreallocation) {
+TEST_P(RenderEngineTest, drawLayers_glassBlurOnePixelBlurAfterPreallocation) {
     if (!GetParam()->apiSupported()) GTEST_SKIP();
-    initializeRenderEngine(RenderEngine::BlurAlgorithm::KawaseDualFilterV2);
+    initializeRenderEngine(RenderEngine::BlurAlgorithm::GlassBlurFilter);
     mRE->onActiveDisplaySizeChanged(ui::Size(DEFAULT_DISPLAY_WIDTH, DEFAULT_DISPLAY_HEIGHT));
     // Exercises the 0.5001-texel clamp when the blur input is only one pixel wide.
     fillSmallLayerAndBlurBackground<BufferSourceVariant<ForceOpaqueBufferVariant>>();
 }
 
-TEST_P(RenderEngineTest, drawLayers_kawaseV2RegionsMatchSeparateDraws) {
+TEST_P(RenderEngineTest, drawLayers_glassBlurRegionsMatchSeparateDraws) {
     if (!GetParam()->apiSupported()) GTEST_SKIP();
-    initializeRenderEngine(RenderEngine::BlurAlgorithm::KawaseDualFilterV2);
+    initializeRenderEngine(RenderEngine::BlurAlgorithm::GlassBlurFilter);
     mRE->onActiveDisplaySizeChanged(ui::Size(DEFAULT_DISPLAY_WIDTH, DEFAULT_DISPLAY_HEIGHT));
 
     DisplaySettings display;
