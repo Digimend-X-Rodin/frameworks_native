@@ -92,10 +92,15 @@ float BlurFilter::inverseInputScale() const {
 
 void BlurFilter::drawBlurRegion(SkCanvas* canvas, const SkRRect& effectRegion,
                                 const uint32_t blurRadius, const float zoomScale,
-                                const float blurAlpha,
-                                const SkRect& blurRect, sk_sp<SkImage> blurredImage,
-                                sk_sp<SkImage> input) {
+                                const float blurAlpha, const SkRect& blurRect,
+                                sk_sp<SkImage> blurredImage, sk_sp<SkImage> input) {
     SFTRACE_CALL();
+
+    // Guard against null blurred image (e.g. when GPU memory pressure causes
+    // generateTemporaryImage to fail). Skip the blur draw gracefully.
+    if (!blurredImage) {
+        return;
+    }
 
     SkPaint paint;
     paint.setAlphaf(blurAlpha);

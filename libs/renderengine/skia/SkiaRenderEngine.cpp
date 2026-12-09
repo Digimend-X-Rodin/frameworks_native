@@ -74,6 +74,7 @@
 #include <memory>
 #include <numeric>
 #include <utility>
+#include <vector>
 
 #include "Cache.h"
 #include "ColorSpaces.h"
@@ -1074,7 +1075,23 @@ void SkiaRenderEngine::drawLayersInternal(
     mixBlurHash(static_cast<uint32_t>(display.outputDataspace));
     mixBlurHashFloat(display.maxLuminance);
 
-    for (const auto& layer : layers) {
+    // Precompute stacked blur data in a single backward pass (O(n) vs O(n²)).
+    // For each layer, store the max backgroundBlurRadius of higher layers that
+    // are not fully transparent and cover most of the screen.
+    std::vector<float> higherBlurRadiusPerLayer(layers.size());
+    float runningMaxHigherBlur = 0.0f;
+    for (size_t i = layers.size(); i-- > 0;) {
+        higherBlurRadiusPerLayer[i] = runningMaxHigherBlur;
+        const auto& higherLayer = layers[i];
+        if (!isLayerFullyTransparent(higherLayer) &&
+            isBlurCoveringMostOfScreen(higherLayer, display)) {
+            runningMaxHigherBlur = std::max(runningMaxHigherBlur,
+                    static_cast<float>(higherLayer.backgroundBlurRadius));
+        }
+    }
+
+    for (size_t layerIdx = 0; layerIdx < layers.size(); ++layerIdx) {
+        const auto& layer = layers[layerIdx];
         SFTRACE_FORMAT("DrawLayer: %s", layer.name.c_str());
 
         if (kPrintLayerSettings) {
@@ -1140,17 +1157,7 @@ void SkiaRenderEngine::drawLayersInternal(
 
         if (shouldProcessBlur) {
             if (stackedBlurEnabled()) {
-                float higherBlurRadius = 0.0f;
-                for (const auto* higherLayer = &layer + 1;
-                     higherLayer < layers.data() + layers.size(); ++higherLayer) {
-                    if (isLayerFullyTransparent(*higherLayer)) {
-                        continue;
-                    }
-                    if (isBlurCoveringMostOfScreen(*higherLayer, display)) {
-                        higherBlurRadius = std::max(higherBlurRadius,
-                                static_cast<float>(higherLayer->backgroundBlurRadius));
-                    }
-                }
+                const float higherBlurRadius = higherBlurRadiusPerLayer[layerIdx];
 
                 blurScale = computeOccludedBlurScale(higherBlurRadius);
 
@@ -1298,15 +1305,17 @@ void SkiaRenderEngine::drawLayersInternal(
                         blurredImage =
                                 mBlurFilter->generateTemporaryImage(context, display, blurRadius,
                                                                     blurInput, blurRect);
-                        if (cacheableBlurInput) {
+                        if (cacheableBlurInput && blurredImage) {
                             storeBlurCache(blurredImage, blurRadius, blurRectI, blurInputHash);
                         }
                     }
                     temporaryBlurredImage = blurredImage;
 
-                    mBlurFilter->drawBlurRegion(canvas, bounds, blurRadius,
-                                                layer.backgroundBlurScale, blurScale, blurRect,
-                                                temporaryBlurredImage, blurInput);
+                    if (temporaryBlurredImage) {
+                        mBlurFilter->drawBlurRegion(canvas, bounds, blurRadius,
+                                                    layer.backgroundBlurScale, blurScale, blurRect,
+                                                    temporaryBlurredImage, blurInput);
+                    }
                 }
 
                 if (layer.blurRegions.size()) {
@@ -1370,7 +1379,7 @@ void SkiaRenderEngine::drawLayersInternal(
                             blurredImage =
                                     mBlurFilter->generateTemporaryImage(context, display, radius,
                                                                         blurInput, blurRect);
-                            if (cacheableBlurInput) {
+                            if (cacheableBlurInput && blurredImage) {
                                 storeBlurCache(blurredImage, radius, blurRectI, blurInputHash);
                             }
                         }
